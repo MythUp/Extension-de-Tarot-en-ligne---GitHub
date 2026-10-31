@@ -1516,7 +1516,7 @@ function setProfanityFilterState(enabled, mode, scope) {
 }
 
 const emoticonToolbarSelector = "#chatBg td#chtput";
-const emoticonImageSourceMarker = "MythUp/tarot-plus/refs/heads/";
+const emoticonImageSourceUrl = chrome.runtime.getURL("emots/");
 
 function getEmoticonToolbar() {
   return document.querySelector(emoticonToolbarSelector);
@@ -1529,7 +1529,7 @@ function generateEmoticonsHTML(disabled = {}) {
   for (let i = 0; i < 65; i++) {
     const id = `Emoticon${i}`;
     if (!disabled[id]) {
-      html += `<img onclick="sendEmot(${i});" alt="Émoticône n°${i}" src="${emoticonBaseUrl}Emoticon${i}.png" class="emotIcon" style="margin: 0 4px;">`;
+      html += `<img data-tarot-emoticon="true" onclick="sendEmot(${i});" alt="Émoticône n°${i}" src="${emoticonBaseUrl}Emoticon${i}.png" class="emotIcon" style="margin: 0 4px;">`;
     }
   }
 
@@ -1537,7 +1537,7 @@ function generateEmoticonsHTML(disabled = {}) {
 }
 
 function isCustomEmoticonImage(img) {
-  return img.src.includes(emoticonImageSourceMarker);
+  return img.dataset.tarotEmoticon === "true" || img.src.startsWith(emoticonImageSourceUrl);
 }
 
 function injectEmoticonsScript() {
@@ -1558,8 +1558,21 @@ function ensureEmoticonsObserver() {
     return;
   }
 
-  emoticonsObserver = new MutationObserver(() => {
+  emoticonsObserver = new MutationObserver((mutations) => {
     if (isReplacingEmoticons) {
+      return;
+    }
+
+    const td = getEmoticonToolbar();
+    if (!td || !mutations.some(({ target, addedNodes }) => {
+      if (target === td || td.contains(target)) {
+        return true;
+      }
+
+      return Array.from(addedNodes).some((node) =>
+        node === td || (node.nodeType === Node.ELEMENT_NODE && (node.contains(td) || td.contains(node)))
+      );
+    })) {
       return;
     }
 
@@ -1577,6 +1590,7 @@ function restoreEmoticonToolbar(td = getEmoticonToolbar()) {
 
   const snapshot = emoticonToolbarSnapshot;
   emoticonToolbarSnapshot = null;
+  delete td.dataset.tarotEmoticonsRendered;
 
   if (td.innerHTML !== snapshot) {
     isReplacingEmoticons = true;
@@ -1599,13 +1613,15 @@ function syncEmoticonToolbar() {
     return;
   }
 
+  injectEmoticonsScript();
+
   if (td.querySelector("input#chatInput")) {
     return;
   }
 
   const emotes = td.querySelectorAll("img");
-  const hasMine = emotes.length > 0 && Array.from(emotes).every(isCustomEmoticonImage);
-  if (hasMine) {
+  const hasForeignEmotes = emotes.length > 0 && Array.from(emotes).some((img) => !isCustomEmoticonImage(img));
+  if (td.dataset.tarotEmoticonsRendered === "true" && !hasForeignEmotes) {
     return;
   }
 
@@ -1649,11 +1665,11 @@ function setEmoticonsEnabled(enabled) {
         }
 
         td.innerHTML = nextHtml;
+        td.dataset.tarotEmoticonsRendered = "true";
         console.log("[EXT] 🔁 Émoticônes mises à jour dynamiquement.");
       });
     };
 
-    injectEmoticonsScript();
     ensureEmoticonsObserver();
     syncEmoticonToolbar();
     return;
